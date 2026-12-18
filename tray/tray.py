@@ -8,14 +8,24 @@ right-click menu, run `systemctl --user start/stop 8bitdo-xinput-bridge`.
 This talks to the bridge purely through systemctl, polled every 2 seconds -
 no IPC of its own, since there's nothing to ask it beyond "are you running".
 
+Also remembers your last choice (~/.config/8bitdo-xinput-bridge/state.ini)
+and resumes it whenever the controller is present but the bridge isn't
+running - e.g. after unplugging/replugging, or a power cycle. The bridge
+service itself is unchanged and still only ever does exactly what
+start/stop tells it; this resuming is entirely the tray's doing, so it only
+happens while the tray is running. Nothing auto-starts on a fresh install -
+only a previous explicit "on" is ever resumed.
+
 Needs PyQt6 (on Mint/Ubuntu: sudo apt install python3-pyqt6).
 """
 
+import configparser
 import fcntl
 import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 try:
     from PyQt6.QtCore import QRectF, Qt, QTimer
@@ -24,9 +34,15 @@ try:
 except ImportError:
     sys.exit("PyQt6 is missing. Install it with: sudo apt install python3-pyqt6")
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "daemon"))
+import bridge  # noqa: E402
+
 SERVICE = "8bitdo-xinput-bridge"
 POLL_MS = 2000
 TRAY_WAIT_SECONDS = 30
+
+CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or "~/.config").expanduser() / "8bitdo-xinput-bridge"
+STATE_FILE = CONFIG_DIR / "state.ini"
 
 ACTIVE_FILL = QColor("#3fb950")    # green
 INACTIVE_FILL = QColor("#6e7681")  # grey
@@ -86,6 +102,30 @@ def set_service_active(active):
         pass
 
 
+def load_preference():
+    """The last state you explicitly chose, or False if you never have."""
+    parser = configparser.ConfigParser()
+    if not parser.read(STATE_FILE):
+        return False
+    return parser.getboolean("bridge", "enabled", fallback=False)
+
+
+def save_preference(active):
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    parser = configparser.ConfigParser()
+    parser["bridge"] = {"enabled": str(active)}
+    with open(STATE_FILE, "w") as f:
+        parser.write(f)
+
+
+def controller_present():
+    dev = bridge.find_source()
+    if dev is None:
+        return False
+    dev.close()
+    return True
+
+
 class Tray:
     def __init__(self, app):
         self.app = app
@@ -127,6 +167,14 @@ class Tray:
     def poll(self):
         state = service_state()
         active = state == "active"
+        if not active and load_preference() and controller_present():
+            # Last explicit choice was "on", the controller's back (plugged
+            # back in, powered on, or just never left), but the service
+            # isn't running - most likely it was stopped by the controller
+            # disconnecting, not by you. Resume it, same as a manual start.
+            set_service_active(True)
+            state = service_state()
+            active = state == "active"
         if active == self.active and state != "unknown":
             return
         self.active = active
@@ -135,7 +183,9 @@ class Tray:
         self.toggle_action.setText("Stop bridge" if active else "Start bridge")
 
     def toggle(self):
-        set_service_active(not self.active)
+        new_active = not self.active
+        save_preference(new_active)
+        set_service_active(new_active)
         self.poll()
 
     def clicked(self, reason):

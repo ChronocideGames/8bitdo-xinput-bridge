@@ -160,6 +160,9 @@ class ForceFeedbackBridge:
 
 
 def find_source():
+    """The caller owns the returned device (close it when done); every other
+    one opened along the way is closed here, since this is also polled
+    repeatedly by the tray to check whether the controller is present."""
     for path in evdev.list_devices():
         dev = InputDevice(path)
         if (
@@ -168,6 +171,7 @@ def find_source():
             and dev.info.product == SOURCE_PRODUCT
         ):
             return dev
+        dev.close()
     return None
 
 

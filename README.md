@@ -101,6 +101,16 @@ It's a thin wrapper, nothing more: it polls `systemctl --user is-active
 controller itself, so — unlike the bridge service — it's fine to leave running all the
 time; see [`tray/tray.py`](tray/tray.py).
 
+**It also remembers your last choice**, in `~/.config/8bitdo-xinput-bridge/state.ini`,
+and resumes it whenever the controller is present but the bridge isn't running —
+covering unplug/replug and power-cycling the controller, which otherwise stop the
+bridge (it can't run without the controller) without turning it back on when the
+controller comes back. The bridge service itself hasn't changed at all and still only
+ever does exactly what `start`/`stop` tells it; resuming your last choice is entirely
+the tray noticing and re-running `start` on your behalf, so it only happens while the
+tray is running. On a fresh install, with no file yet, nothing auto-starts — only a
+previous *explicit* "on" is ever resumed, never assumed.
+
 Skipped PyQt6 at install time? `sudo apt install python3-pyqt6` then run
 `./install.sh` again to add it.
 
@@ -155,6 +165,7 @@ systemd/8bitdo-xinput-bridge.service            the bridge's user service
 systemd/8bitdo-xinput-bridge-tray.service       the tray's user service
 desktop/8bitdo-xinput-bridge-tray.desktop       tray autostart entry
 install.sh / uninstall.sh                       set up / tear down all of the above
+~/.config/8bitdo-xinput-bridge/state.ini        tray's record of your last on/off choice
 ```
 
 Both `.service` files have `@REPO@` filled in by `install.sh`.
@@ -298,6 +309,10 @@ This is a first pass, not a finished, tested tool:
   demand" rather than always-on (see [What it does](#what-it-does)).
 - **No automated tests.** Worth adding something in the style of fang-remapper's
   `tests/` (simulated evdev devices) if this grows past a single file.
+- **Resuming your last on/off choice needs the tray running.** It's the tray that
+  notices the controller came back and re-runs `start`, not anything udev- or
+  bridge-side, so without the tray (not installed, PyQt6 missing, or quit) a
+  disconnect/reconnect just leaves the bridge off until you start it by hand again.
 
 Issues and PRs welcome — the whole thing is ~100 lines in one file, so reading
 [`daemon/bridge.py`](daemon/bridge.py) end to end is the fastest way to understand it
