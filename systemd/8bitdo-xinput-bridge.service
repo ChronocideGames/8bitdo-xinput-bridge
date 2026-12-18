@@ -1,0 +1,22 @@
+# 8BitDo Xinput Bridge user service.
+# install.sh fills in @REPO@ and installs this to ~/.config/systemd/user/.
+#
+# Started two ways:
+# - by udev, whenever the controller is plugged in (see
+#   udev/70-8bitdo-xinput-bridge.rules);
+# - at login (default.target), in case it was already plugged in.
+# The daemon exits cleanly when the controller disconnects; udev starts a
+# fresh instance when it reappears.
+
+[Unit]
+Description=8BitDo Xinput Bridge (presents the Ultimate 2C as a standard Xbox 360 pad)
+Documentation=https://issuetracker.unity.com/issues/23504
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 @REPO@/daemon/bridge.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
