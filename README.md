@@ -5,14 +5,13 @@ itself as a standard **Microsoft X-Box 360 pad** (`045e:028e`) on Linux, so apps
 only recognise that identity see a normal gamepad instead of falling back to a raw,
 unmapped joystick.
 
-> **Status: confirmed working in Unity, rumble confirmed too.** Tested in a real Unity
-> game that previously misread this controller: both sticks and the X/A/B buttons the
-> game uses are now read correctly. Everything else (remaining buttons, the Z axes /
-> analog triggers) reports correctly in a separate controller-tester app but hasn't
-> specifically been exercised inside Unity yet. Force feedback also verified
-> end-to-end — upload, play, stop and erase, including multiple simultaneous effects —
-> against the real controller; see [Known gaps](#known-gaps) for what that testing did
-> and didn't cover.
+> **Status: confirmed working in Unity, rumble confirmed in a real game.** Tested in a
+> real Unity game that previously misread this controller: both sticks and the X/A/B
+> buttons the game uses are now read correctly. Everything else (remaining buttons, the
+> Z axes / analog triggers) reports correctly in a separate controller-tester app but
+> hasn't specifically been checked inside Unity yet. Rumble was confirmed in Saints Row
+> IV, feeling identical in spoofed and native mode. Wired and the 2.4GHz dongle both
+> work; Bluetooth doesn't (see [Known gaps](#known-gaps)).
 
 ## Why
 
@@ -51,9 +50,10 @@ else keeps using the controller's real identity, which already works fine. See
 
 - Linux with udev and systemd. Python 3 with **python-evdev**
   (`sudo apt install python3-evdev`).
-- The controller connected over USB (wired, or its 2.4GHz dongle). Not tested over
-  Bluetooth, which may expose a different HID report layout than the one this was
-  built from.
+- The controller connected over USB (wired, or its 2.4GHz dongle). **Not Bluetooth** —
+  confirmed not to work, since the controller identifies with a different USB ID over
+  Bluetooth than wired/dongle, which `find_source()` doesn't know about yet; see
+  [Known gaps](#known-gaps).
 - For the tray icon (optional): **PyQt6** (`sudo apt install python3-pyqt6`).
 
 ## Install
@@ -224,9 +224,8 @@ Only do this if the target controller's kernel driver already gives it a standar
 gamepad event layout (check with `evtest`'s capability listing: you want to see
 `BTN_SOUTH/EAST/NORTH/WEST`, `ABS_X/Y/RX/RY/Z/RZ`, `ABS_HAT0X/Y`). If it doesn't — if
 its buttons/axes are scrambled at the kernel level — this bridge's straight passthrough
-won't fix that; you'd need actual remapping logic, which is a different (and larger)
-project. fang-remapper's `daemon/fangd.py` is a reference for what that looks like for
-keyboards; translating that pattern to `EV_ABS` as well as `EV_KEY` is the gap.
+won't fix that; you'd need actual remapping logic (grab the device, re-emit translated
+events instead of a straight copy), which is a different, larger project than this one.
 
 **To present as a different "real" device** (e.g. an Xbox One pad instead of a 360
 pad, if some app's detection prefers that), change the `TARGET_*` constants. Common
@@ -277,28 +276,33 @@ Ctrl+C. Edit, re-run, repeat — no service restart needed.
 
 This is a first pass, not a finished, tested tool:
 
-- **Rumble: verified with a test harness, not yet with a real game.** Simulating a
-  game (upload an effect, play it, stop it, erase it - including two effects at once
-  and replaying without re-uploading) against the real controller works cleanly with no
-  errors. One real bug this caught and fixed along the way: the first version forwarded
-  the *virtual* device's effect id straight to the real device's upload call, which the
-  real driver read as "update effect N", found no such effect, and rejected with
-  `EINVAL` - silently reported to the game as a generic `EPERM`, since the error handler
-  used to collapse every failure to a hardcoded `-1` (which is `-EPERM`) instead of the
-  real errno. Fixed by tracking virtual-id → real-id properly (new upload: `-1` /
-  allocate; re-upload of a known id: the existing real id) and propagating the actual
-  `-errno` on failure. What's still unconfirmed is an actual game: if rumble doesn't
-  work in one, `journalctl --user -u 8bitdo-xinput-bridge` while it's running is the
-  first thing to check, and the controller needs to be awake (not in its own wireless
-  idle mode, where it re-enumerates as USB ID `2dc8:301c`, "8BitDo IDLE") for any of
-  this to work at all.
+- **Rumble: confirmed in a real game.** Tested in Saints Row IV: several different
+  in-game triggers that cause rumble felt identical in spoofed mode and the
+  controller's own native mode. One real bug this caught and fixed along the way: the
+  first version forwarded the *virtual* device's effect id straight to the real
+  device's upload call, which the real driver read as "update effect N", found no such
+  effect, and rejected with `EINVAL` - silently reported to the game as a generic
+  `EPERM`, since the error handler used to collapse every failure to a hardcoded `-1`
+  (which is `-EPERM`) instead of the real errno. Fixed by tracking virtual-id →
+  real-id properly (new upload: `-1` / allocate; re-upload of a known id: the existing
+  real id) and propagating the actual `-errno` on failure. If rumble doesn't work in
+  some other game, `journalctl --user -u 8bitdo-xinput-bridge` while it's running is
+  the first thing to check, and the controller needs to be awake (not in its own
+  wireless idle mode, where it re-enumerates as USB ID `2dc8:301c`, "8BitDo IDLE") for
+  any of this to work at all.
 - **Only one controller.** `find_source()` takes the first match; a second Ultimate 2C
   would need per-controller virtual devices and templated udev/systemd units
   (`@`-style), plus a way to tell them apart (the `by-id` symlink includes the
   controller's own serial, e.g. `..._7CCC7505C6`, which `find_source()` currently
   ignores).
-- **Bluetooth is untested.** The capability probe this was built from was taken with
-  the controller on its USB dongle; Bluetooth HID mode may expose different codes.
+- **Bluetooth doesn't work, and nothing here covers it yet.** Confirmed (not just
+  suspected): over Bluetooth the controller enumerates under a different USB ID than
+  the one it uses wired or over its 2.4GHz dongle, so `find_source()`'s hardcoded
+  `SOURCE_VENDOR`/`SOURCE_PRODUCT` simply won't match it, and the bridge won't find it
+  at all. Supporting Bluetooth means finding that ID and deciding whether to match on
+  multiple IDs or add a separate constant, plus checking whether its HID report layout
+  (button/axis codes) actually matches the wired/dongle one before assuming straight
+  passthrough still applies.
 - **Confirmed in one real Unity game**, for both sticks and the X/A/B buttons it uses.
   The remaining buttons and the Z axes (analog triggers) report correctly in a
   controller-tester app but haven't specifically been checked inside Unity yet.
@@ -307,21 +311,21 @@ This is a first pass, not a finished, tested tool:
   silent. There's no clean fix for this without unbinding the kernel driver, which
   would also cut off the bridge's own ability to read from it — hence "run it on
   demand" rather than always-on (see [What it does](#what-it-does)).
-- **No automated tests.** Worth adding something in the style of fang-remapper's
-  `tests/` (simulated evdev devices) if this grows past a single file.
+- **No automated tests.** Worth adding something based on simulated evdev devices if
+  this grows past a single file.
 - **Resuming your last on/off choice needs the tray running.** It's the tray that
   notices the controller came back and re-runs `start`, not anything udev- or
   bridge-side, so without the tray (not installed, PyQt6 missing, or quit) a
   disconnect/reconnect just leaves the bridge off until you start it by hand again.
 
-Issues and PRs welcome — the whole thing is ~100 lines in one file, so reading
+Issues and PRs welcome — it's a few hundred lines in one file, so reading
 [`daemon/bridge.py`](daemon/bridge.py) end to end is the fastest way to understand it
 before changing it.
 
 ## Licence
 
 GNU General Public License v3 (or any later version) — see [LICENSE](LICENSE).
-Matches [fang-remapper](https://github.com/ChronocideGames/fang-remapper), its sibling
-project and the source of this one's grab/uinput/udev/systemd pattern.
+The grab/uinput/udev/systemd pattern this is built on originated in a private sibling
+project of mine (a keyboard remapper for a different abandoned peripheral).
 
 Not affiliated with 8BitDo, Microsoft, or Unity Technologies.
