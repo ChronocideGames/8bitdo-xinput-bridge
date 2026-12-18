@@ -5,9 +5,12 @@ itself as a standard **Microsoft X-Box 360 pad** (`045e:028e`) on Linux, so apps
 only recognise that identity see a normal gamepad instead of falling back to a raw,
 unmapped joystick.
 
-> **Status: early.** The daemon runs and passes through buttons/axes correctly against
-> `evtest`/`jstest`, but hasn't yet been confirmed to fix a real previously-broken Unity
-> game, and force feedback (rumble) isn't forwarded. See [Known gaps](#known-gaps).
+> **Status: confirmed working in Unity.** Tested in a real Unity game that previously
+> misread this controller: both sticks and the X/A/B buttons the game uses are now read
+> correctly. Everything else (remaining buttons, the Z axes / analog triggers) reports
+> correctly in a separate controller-tester app but hasn't specifically been exercised
+> inside Unity yet. Force feedback (rumble) still isn't forwarded. See
+> [Known gaps](#known-gaps).
 
 ## Why
 
@@ -261,9 +264,9 @@ This is a first pass, not a finished, tested tool:
   ignores).
 - **Bluetooth is untested.** The capability probe this was built from was taken with
   the controller on its USB dongle; Bluetooth HID mode may expose different codes.
-- **Not yet confirmed against the actual Unity bug.** This fixes the identity mismatch
-  the bug report describes, but hasn't been run against a real previously-broken Unity
-  game yet to confirm the fix lands.
+- **Confirmed in one real Unity game**, for both sticks and the X/A/B buttons it uses.
+  The remaining buttons and the Z axes (analog triggers) report correctly in a
+  controller-tester app but haven't specifically been checked inside Unity yet.
 - **Grabbing doesn't hide the real device from enumeration, only from input.** Any app
   that lists controllers can still see and default to the real 8BitDo entry while it's
   silent. There's no clean fix for this without unbinding the kernel driver, which
