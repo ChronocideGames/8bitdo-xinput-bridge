@@ -115,7 +115,14 @@ class Tray:
         self.timer = QTimer()
         self.timer.timeout.connect(self.poll)
         self.timer.start(POLL_MS)
-        self.poll()
+        # Not an immediate self.poll(): show() registers the tray item over
+        # D-Bus asynchronously, and calling setIcon()/setToolTip() again
+        # (poll() does, the very first time it runs) before that finishes
+        # was observed to race it - Qt would register the item and then
+        # immediately unregister it, with no error. A single-shot timer, even
+        # at 0ms, defers poll() to the next event loop iteration, after the
+        # registration has gone out.
+        QTimer.singleShot(0, self.poll)
 
     def poll(self):
         state = service_state()
@@ -172,7 +179,7 @@ def main():
         print("No system tray available on this desktop.", file=sys.stderr)
         return 1
 
-    Tray(app)
+    tray = Tray(app)  # noqa: F841 (held for the process lifetime)
     return app.exec()
 
 
