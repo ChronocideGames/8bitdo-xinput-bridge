@@ -9,8 +9,8 @@ unmapped joystick.
 > misread this controller: both sticks and the X/A/B buttons the game uses are now read
 > correctly. Everything else (remaining buttons, the Z axes / analog triggers) reports
 > correctly in a separate controller-tester app but hasn't specifically been exercised
-> inside Unity yet. Force feedback (rumble) still isn't forwarded. See
-> [Known gaps](#known-gaps).
+> inside Unity yet. Force feedback (rumble) is now relayed too, but is unverified
+> end-to-end — see [Known gaps](#known-gaps) before relying on it.
 
 ## Why
 
@@ -164,20 +164,24 @@ Both `.service` files have `@REPO@` filled in by `install.sh`.
 2. `source.grab()` takes it over exclusively — the kernel still generates events, but
    nothing else can read them, which is why the real device disappears from
    `evtest`/Steam/etc. while the bridge runs.
-3. `build_target()` copies the source's `EV_KEY` and `EV_ABS` capabilities — including
-   each axis's min/max/fuzz/flat, so `ABS_X`/`ABS_Y` keep their `±32767` range and
-   `ABS_Z`/`ABS_RZ` (the triggers) keep `0–255` — onto a new `UInput` device stamped
+3. `build_target()` copies the source's `EV_KEY`, `EV_ABS` and `EV_FF` capabilities —
+   including each axis's min/max/fuzz/flat, so `ABS_X`/`ABS_Y` keep their `±32767` range
+   and `ABS_Z`/`ABS_RZ` (the triggers) keep `0–255` — onto a new `UInput` device stamped
    with vendor `0x045e` / product `0x028e` / name `Microsoft X-Box 360 pad`.
-4. The main loop calls `source.read_loop()` and writes every `EV_KEY`/`EV_ABS`/`EV_SYN`
-   event straight to the target with `target.write_event()`. Nothing is translated;
-   codes and values pass through as-is.
+4. The main loop `select()`s on *both* `source.fd` and `target.fd` (not just the
+   source): buttons and axes flow source → target as before, written straight through
+   with `target.write_event()` with nothing translated, while rumble flows the other
+   way and goes through `ForceFeedbackBridge` instead (see
+   [Modifying it](#modifying-it)).
 5. A `held` set tracks currently-pressed buttons (updated as events are forwarded) so
    that on any exit — normal, signalled, or the controller disconnecting — every held
-   button gets an explicit release event before the virtual device closes. Nothing
-   should ever appear stuck down.
-6. On a read error (`OSError`, e.g. the controller unplugging or the dongle losing it),
-   the daemon releases held buttons, closes both devices, and exits. udev starts a new
-   instance automatically the next time the controller is seen.
+   button gets an explicit release event before the virtual device closes, and every
+   force-feedback effect still playing gets stopped and erased. Nothing should ever
+   appear stuck down, or still buzzing.
+6. On a read error (`OSError`, e.g. the controller unplugging, the dongle losing it, or
+   the controller dropping into its own wireless idle mode), the daemon releases held
+   buttons, closes both devices, and exits. udev starts a new instance automatically the
+   next time the controller is seen.
 
 ## Modifying it
 
@@ -232,10 +236,18 @@ Only do this if you actually want label-matching over position-matching — it'l
 this one controller inconsistent with every other XInput-mode 8BitDo pad and real Xbox
 pad, where "press Y" in a game always means the top button.
 
-**To add more forwarded types** (e.g. `EV_FF` for rumble): extend `FORWARDED_TYPES`,
-make sure `build_target()`'s capability filter still includes it, and add the actual
-forwarding logic — see [Known gaps](#known-gaps) for why that's not just adding
-`ecodes.EV_FF` to the tuple.
+**Rumble** works differently from everything else described so far, since it flows
+game → controller instead of controller → game: see
+[`ForceFeedbackBridge`](daemon/bridge.py) and its class docstring if you need to touch
+it. The short version: `EV_FF` play/stop commands are just events, readable off
+`target.fd` the same way as anything else, but uploading or erasing an *effect* carries
+a whole waveform/duration structure that doesn't fit in a plain event, so the kernel
+notifies the uinput creator via a control code (`UI_FF_UPLOAD`/`UI_FF_ERASE`) and expects
+raw `ioctl()` calls (`UI_BEGIN_FF_UPLOAD`/`UI_END_FF_UPLOAD`, same pair for erase) in
+response — not wrapped by python-evdev's `UInput`, so it's done by hand here, reusing
+`evdev.ff`'s existing ctypes structures for the effect data itself. The two devices
+assign an uploaded effect different IDs, which `ForceFeedbackBridge` tracks in
+`virtual_to_real` so a later play/stop gets forwarded with the right one.
 
 **Development loop:** run the daemon directly without installing anything, as a
 normal user who's in the `input`/`uinput` groups or has already run `install.sh` once
@@ -252,11 +264,18 @@ Ctrl+C. Edit, re-run, repeat — no service restart needed.
 
 This is a first pass, not a finished, tested tool:
 
-- **Rumble isn't forwarded.** The controller and a real Xbox pad both support
-  `FF_RUMBLE`, but forwarding force-feedback uploads through uinput needs
-  `UI_BEGIN_FF_UPLOAD`/`UI_END_FF_UPLOAD` handling that python-evdev doesn't wrap
-  directly (likely a `ctypes` ioctl). Left out for now rather than declaring support
-  the bridge doesn't actually deliver.
+- **Rumble is implemented but not confirmed end-to-end.** The virtual pad declares
+  `FF_RUMBLE` and the upload/erase/play relay is wired up (see
+  [Modifying it](#modifying-it)); the ioctl numbers and struct sizes used for the
+  `UI_BEGIN_FF_UPLOAD`/`UI_END_FF_UPLOAD`/`UI_BEGIN_FF_ERASE`/`UI_END_FF_ERASE` handshake
+  were checked byte-for-byte against `/usr/include/linux/uinput.h`, so that part should
+  be solid. What's *not* confirmed: a real game actually uploading an effect and the
+  controller actually buzzing, since testing was interrupted by the controller dropping
+  into its own wireless idle mode (it re-enumerates as USB ID `2dc8:301c`, "8BitDo
+  IDLE", after a few minutes with no button presses) partway through — which needs a
+  physical button press to clear, not a software fix. If the controller is idle, wake
+  it first; otherwise, if rumble doesn't work, start with `journalctl --user -u
+  8bitdo-xinput-bridge` while the game tries to use it.
 - **Only one controller.** `find_source()` takes the first match; a second Ultimate 2C
   would need per-controller virtual devices and templated udev/systemd units
   (`@`-style), plus a way to tell them apart (the `by-id` symlink includes the
