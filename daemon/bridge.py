@@ -27,7 +27,15 @@ TARGET_VENDOR = 0x045E
 TARGET_PRODUCT = 0x028E
 TARGET_VERSION = 0x0114
 
-FORWARDED_TYPES = (ecodes.EV_KEY, ecodes.EV_ABS, ecodes.EV_SYN)
+# Types the virtual device declares support for. EV_SYN is deliberately
+# excluded: it's implicit on every input device and the kernel's uinput
+# ioctl rejects trying to enable it explicitly (EINVAL).
+CAPABILITY_TYPES = (ecodes.EV_KEY, ecodes.EV_ABS)
+
+# Types forwarded from the real device to the virtual one each loop
+# iteration. EV_SYN *is* included here, since SYN_REPORT needs to be
+# forwarded to mark the end of each batch of events.
+FORWARDED_TYPES = CAPABILITY_TYPES + (ecodes.EV_SYN,)
 
 
 def find_source():
@@ -53,7 +61,7 @@ def wait_for_source(timeout=10):
 
 
 def build_target(source):
-    caps = {t: c for t, c in source.capabilities().items() if t in FORWARDED_TYPES}
+    caps = {t: c for t, c in source.capabilities().items() if t in CAPABILITY_TYPES}
     return UInput(
         events=caps,
         name=TARGET_NAME,
