@@ -113,12 +113,18 @@ class ForceFeedbackBridge:
         upload.request_id = request_id
         _ioctl_struct(self.target_fd, UI_BEGIN_FF_UPLOAD, upload)
         virtual_id = upload.effect.id
+        # effect.id here is the *virtual* device's id, meaningless to the real
+        # device. Replace it with whichever real id this virtual effect was
+        # already assigned (an update), or -1 for "allocate a new one" (first
+        # upload) - otherwise the real driver sees "update effect N", finds no
+        # such effect, and rejects the whole upload with EINVAL.
+        upload.effect.id = self.virtual_to_real.get(virtual_id, -1)
         try:
             real_id = self.source.upload_effect(upload.effect)
             self.virtual_to_real[virtual_id] = real_id
             upload.retval = 0
-        except OSError:
-            upload.retval = -1
+        except OSError as e:
+            upload.retval = -(e.errno or 1)
         _ioctl_struct(self.target_fd, UI_END_FF_UPLOAD, upload)
 
     def _erase(self, request_id):

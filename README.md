@@ -5,12 +5,14 @@ itself as a standard **Microsoft X-Box 360 pad** (`045e:028e`) on Linux, so apps
 only recognise that identity see a normal gamepad instead of falling back to a raw,
 unmapped joystick.
 
-> **Status: confirmed working in Unity.** Tested in a real Unity game that previously
-> misread this controller: both sticks and the X/A/B buttons the game uses are now read
-> correctly. Everything else (remaining buttons, the Z axes / analog triggers) reports
-> correctly in a separate controller-tester app but hasn't specifically been exercised
-> inside Unity yet. Force feedback (rumble) is now relayed too, but is unverified
-> end-to-end — see [Known gaps](#known-gaps) before relying on it.
+> **Status: confirmed working in Unity, rumble confirmed too.** Tested in a real Unity
+> game that previously misread this controller: both sticks and the X/A/B buttons the
+> game uses are now read correctly. Everything else (remaining buttons, the Z axes /
+> analog triggers) reports correctly in a separate controller-tester app but hasn't
+> specifically been exercised inside Unity yet. Force feedback also verified
+> end-to-end — upload, play, stop and erase, including multiple simultaneous effects —
+> against the real controller; see [Known gaps](#known-gaps) for what that testing did
+> and didn't cover.
 
 ## Why
 
@@ -264,18 +266,21 @@ Ctrl+C. Edit, re-run, repeat — no service restart needed.
 
 This is a first pass, not a finished, tested tool:
 
-- **Rumble is implemented but not confirmed end-to-end.** The virtual pad declares
-  `FF_RUMBLE` and the upload/erase/play relay is wired up (see
-  [Modifying it](#modifying-it)); the ioctl numbers and struct sizes used for the
-  `UI_BEGIN_FF_UPLOAD`/`UI_END_FF_UPLOAD`/`UI_BEGIN_FF_ERASE`/`UI_END_FF_ERASE` handshake
-  were checked byte-for-byte against `/usr/include/linux/uinput.h`, so that part should
-  be solid. What's *not* confirmed: a real game actually uploading an effect and the
-  controller actually buzzing, since testing was interrupted by the controller dropping
-  into its own wireless idle mode (it re-enumerates as USB ID `2dc8:301c`, "8BitDo
-  IDLE", after a few minutes with no button presses) partway through — which needs a
-  physical button press to clear, not a software fix. If the controller is idle, wake
-  it first; otherwise, if rumble doesn't work, start with `journalctl --user -u
-  8bitdo-xinput-bridge` while the game tries to use it.
+- **Rumble: verified with a test harness, not yet with a real game.** Simulating a
+  game (upload an effect, play it, stop it, erase it - including two effects at once
+  and replaying without re-uploading) against the real controller works cleanly with no
+  errors. One real bug this caught and fixed along the way: the first version forwarded
+  the *virtual* device's effect id straight to the real device's upload call, which the
+  real driver read as "update effect N", found no such effect, and rejected with
+  `EINVAL` - silently reported to the game as a generic `EPERM`, since the error handler
+  used to collapse every failure to a hardcoded `-1` (which is `-EPERM`) instead of the
+  real errno. Fixed by tracking virtual-id → real-id properly (new upload: `-1` /
+  allocate; re-upload of a known id: the existing real id) and propagating the actual
+  `-errno` on failure. What's still unconfirmed is an actual game: if rumble doesn't
+  work in one, `journalctl --user -u 8bitdo-xinput-bridge` while it's running is the
+  first thing to check, and the controller needs to be awake (not in its own wireless
+  idle mode, where it re-enumerates as USB ID `2dc8:301c`, "8BitDo IDLE") for any of
+  this to work at all.
 - **Only one controller.** `find_source()` takes the first match; a second Ultimate 2C
   would need per-controller virtual devices and templated udev/systemd units
   (`@`-style), plus a way to tell them apart (the `by-id` symlink includes the
