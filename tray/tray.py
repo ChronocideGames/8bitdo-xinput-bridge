@@ -103,7 +103,12 @@ class Tray:
         self.quit_action = self.menu.addAction("Quit tray icon")
         self.quit_action.triggered.connect(app.quit)
 
-        self.tray.setContextMenu(self.menu)
+        # Deliberately not self.tray.setContextMenu(self.menu): that makes Qt
+        # export the menu over D-Bus (DBusMenu/"/MenuBar") alongside the tray
+        # item itself, and if that export fails the whole tray icon gets torn
+        # down with it, not just the menu - observed in testing as the icon
+        # registering and immediately unregistering a few hundred ms later.
+        # Popping the menu ourselves avoids depending on that working.
         self.tray.activated.connect(self.clicked)
         self.tray.show()
 
@@ -127,12 +132,13 @@ class Tray:
         self.poll()
 
     def clicked(self, reason):
-        # Left-click toggles directly. Right-click (or any desktop that only
-        # ever shows the context menu, rather than a separate left-click
-        # signal) still reaches the same toggle() through the single menu
-        # item.
+        # Left-click toggles directly. Right-click pops up the same menu we
+        # would have handed to setContextMenu() (see __init__ for why that's
+        # not used): its one real item reaches the same toggle().
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
             self.toggle()
+        elif reason == QSystemTrayIcon.ActivationReason.Context:
+            self.menu.popup(QCursor.pos())
 
 
 def single_instance_lock():
