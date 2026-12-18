@@ -49,6 +49,7 @@ else keeps using the controller's real identity, which already works fine. See
 - The controller connected over USB (wired, or its 2.4GHz dongle). Not tested over
   Bluetooth, which may expose a different HID report layout than the one this was
   built from.
+- For the tray icon (optional): **PyQt6** (`sudo apt install python3-pyqt6`).
 
 ## Install
 
@@ -73,11 +74,30 @@ journalctl --user -u 8bitdo-xinput-bridge -f
 
 If you only ever use the controller with one always-Unity setup and don't mind it
 running permanently, `systemctl --user enable 8bitdo-xinput-bridge` makes it start at
-login too — otherwise leave it disabled and start it by hand per session.
+login too — otherwise leave it disabled and start it by hand per session, or use the
+tray icon below.
 
 The service runs the daemon straight from the cloned folder, so don't move it after
 installing (or run `./install.sh` again if you do — that's also how you pick up
 changes after a `git pull` or local edit).
+
+### Tray icon
+
+If PyQt6 is installed, `install.sh` also sets up a tray icon that starts at login:
+
+- **Green square, black "X"** — the bridge is running.
+- **Grey square, darker "X"** — it isn't.
+- **Click it** (or use the single item in its right-click menu — whichever your
+  desktop gives you) to toggle it on or off.
+
+It's a thin wrapper, nothing more: it polls `systemctl --user is-active
+8bitdo-xinput-bridge` every 2 seconds for its colour and tooltip, and clicking runs
+`systemctl --user start` or `stop` on the same service. It doesn't touch the
+controller itself, so — unlike the bridge service — it's fine to leave running all the
+time; see [`tray/tray.py`](tray/tray.py).
+
+Skipped PyQt6 at install time? `sudo apt install python3-pyqt6` then run
+`./install.sh` again to add it.
 
 ## Uninstall
 
@@ -85,8 +105,9 @@ changes after a `git pull` or local edit).
 ./uninstall.sh
 ```
 
-Removes the service and udev rule. The controller goes back to presenting its own
-`2dc8:310a` identity to every application.
+Removes the service(s), udev rule, and tray icon (autostart entry and running
+process, if any). The controller goes back to presenting its own `2dc8:310a` identity
+to every application.
 
 ## Verifying it
 
@@ -121,12 +142,17 @@ Two things that are *expected*, not bugs:
 ## Project layout
 
 ```
-daemon/bridge.py                           the entire daemon — one file, no dependencies
-                                            beyond python-evdev
-udev/70-8bitdo-xinput-bridge.rules         grants user access only; doesn't auto-start
-systemd/8bitdo-xinput-bridge.service       the user service; install.sh fills in @REPO@
-install.sh / uninstall.sh                  set up / tear down the above
+daemon/bridge.py                                the daemon — one file, no dependencies
+                                                 beyond python-evdev
+tray/tray.py                                    optional tray icon (needs PyQt6)
+udev/70-8bitdo-xinput-bridge.rules              grants user access only; doesn't auto-start
+systemd/8bitdo-xinput-bridge.service            the bridge's user service
+systemd/8bitdo-xinput-bridge-tray.service       the tray's user service
+desktop/8bitdo-xinput-bridge-tray.desktop       tray autostart entry
+install.sh / uninstall.sh                       set up / tear down all of the above
 ```
+
+Both `.service` files have `@REPO@` filled in by `install.sh`.
 
 ## How it works
 

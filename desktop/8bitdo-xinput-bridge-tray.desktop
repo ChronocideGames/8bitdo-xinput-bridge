@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=8BitDo Xinput Bridge tray icon
+Comment=Status icon and start/stop toggle for the 8BitDo Xinput Bridge
+Exec=/usr/bin/python3 "@REPO@/tray/tray.py"
+Icon=input-gaming
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

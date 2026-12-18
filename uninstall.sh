@@ -8,8 +8,13 @@ if [ "$(id -u)" = 0 ]; then
 fi
 
 systemctl --user disable --now 8bitdo-xinput-bridge.service 2>/dev/null || true
-rm -f "$HOME/.config/systemd/user/8bitdo-xinput-bridge.service"
+systemctl --user stop 8bitdo-xinput-bridge-tray.service 2>/dev/null || true
+rm -f "$HOME/.config/systemd/user/8bitdo-xinput-bridge.service" \
+      "$HOME/.config/systemd/user/8bitdo-xinput-bridge-tray.service"
 systemctl --user daemon-reload
+
+pkill -f "tray/tray.py" 2>/dev/null || true
+rm -f "$HOME/.config/autostart/8bitdo-xinput-bridge-tray.desktop"
 
 echo "== System parts (needs sudo) =="
 sudo rm -f /etc/udev/rules.d/70-8bitdo-xinput-bridge.rules

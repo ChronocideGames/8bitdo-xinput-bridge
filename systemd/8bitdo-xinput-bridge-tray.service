@@ -1,0 +1,25 @@
+# 8BitDo Xinput Bridge tray icon, as a user service.
+# install.sh fills in @REPO@ and installs this to ~/.config/systemd/user/.
+#
+# Safe to run all the time, unlike the bridge service itself: the tray only
+# shows status and issues `systemctl --user start/stop 8bitdo-xinput-bridge`
+# when you click it. It doesn't touch the controller directly. Starts at
+# login, from ~/.config/autostart; this unit exists so it can also be
+# started with `systemctl --user start 8bitdo-xinput-bridge-tray` if you
+# skip autostart. If a tray is already running, a second copy just exits.
+
+[Unit]
+Description=8BitDo Xinput Bridge tray icon
+Documentation=https://github.com/ChronocideGames/8bitdo-xinput-bridge
+# Retry a few times if the desktop isn't ready yet, then give up.
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 @REPO@/tray/tray.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

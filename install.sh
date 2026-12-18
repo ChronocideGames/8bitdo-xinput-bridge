@@ -40,6 +40,34 @@ systemctl --user daemon-reload
 # from everything else, so it should only run while you're actually playing
 # something that needs it. See README.md.
 
+echo "== Tray icon =="
+AUTOSTART="$HOME/.config/autostart/8bitdo-xinput-bridge-tray.desktop"
+if python3 -c 'import PyQt6.QtWidgets' 2>/dev/null; then
+    mkdir -p "$(dirname "$AUTOSTART")"
+    sed "s|@REPO@|$REPO|g" "$REPO/desktop/8bitdo-xinput-bridge-tray.desktop" > "$AUTOSTART"
+    sed "s|@REPO@|$REPO|g" "$REPO/systemd/8bitdo-xinput-bridge-tray.service" \
+        > "$UNIT_DIR/8bitdo-xinput-bridge-tray.service"
+    systemctl --user daemon-reload
+    echo "A tray icon (green square, black X when the bridge is running) starts at"
+    echo "login. Click it, or use its menu, to start/stop the bridge."
+    if ! systemctl --user show-environment | grep -q '^DISPLAY='; then
+        echo "Note: your user services can't see the desktop (no DISPLAY), so the tray"
+        echo "can't be started as a service here. It still starts at login."
+    fi
+    # Start it now (replacing an older copy, so updates take effect).
+    if pkill -f "$REPO/tray/tray.py" 2>/dev/null; then
+        sleep 1      # let it exit and release its lock
+    fi
+    if [ -n "$DISPLAY$WAYLAND_DISPLAY" ]; then
+        setsid -f /usr/bin/python3 "$REPO/tray/tray.py" >/dev/null 2>&1
+    fi
+else
+    echo "Skipped: PyQt6 isn't installed. The bridge works without it; start/stop it"
+    echo "with systemctl (below) instead of a tray icon."
+    echo "To add the tray icon:  sudo apt install python3-pyqt6"
+    echo "then run ./install.sh again."
+fi
+
 echo
 echo "Installed, but not running. Start it only while playing a game that"
 echo "needs it, then stop it afterwards:"
@@ -48,4 +76,4 @@ echo "    systemctl --user stop 8bitdo-xinput-bridge"
 echo "Check it with:  systemctl --user status 8bitdo-xinput-bridge"
 echo "Logs:           journalctl --user -u 8bitdo-xinput-bridge -f"
 echo
-echo "(If you'd rather it always run: systemctl --user enable 8bitdo-xinput-bridge)"
+echo "(If you'd rather the bridge always run: systemctl --user enable 8bitdo-xinput-bridge)"
