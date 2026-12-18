@@ -1,12 +1,17 @@
 # 8BitDo Xinput Bridge user service.
 # install.sh fills in @REPO@ and installs this to ~/.config/systemd/user/.
 #
-# Started two ways:
-# - by udev, whenever the controller is plugged in (see
-#   udev/70-8bitdo-xinput-bridge.rules);
-# - at login (default.target), in case it was already plugged in.
-# The daemon exits cleanly when the controller disconnects; udev starts a
-# fresh instance when it reappears.
+# Not started automatically. Run on demand, only while playing a game that
+# needs it (see README.md): grabbing the controller hides it from every
+# other app, including ones that already handle its real identity fine.
+#
+#   systemctl --user start 8bitdo-xinput-bridge
+#   systemctl --user stop 8bitdo-xinput-bridge
+#
+# If you'd rather it always run (e.g. you only ever use it with one game),
+# `systemctl --user enable` opts into starting it at login. The daemon exits
+# cleanly if the controller disconnects; Restart=on-failure only covers it
+# crashing or the controller dropping out mid-session, not a clean stop.
 
 [Unit]
 Description=8BitDo Xinput Bridge (presents the Ultimate 2C as a standard Xbox 360 pad)

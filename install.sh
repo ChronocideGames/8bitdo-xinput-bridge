@@ -36,12 +36,16 @@ mkdir -p "$UNIT_DIR"
 sed "s|@REPO@|$REPO|g" "$REPO/systemd/8bitdo-xinput-bridge.service" \
     > "$UNIT_DIR/8bitdo-xinput-bridge.service"
 systemctl --user daemon-reload
-systemctl --user enable 8bitdo-xinput-bridge.service
-# Pick up the new code if it's already running.
-systemctl --user try-restart 8bitdo-xinput-bridge.service
+# Deliberately not enabled or started here: grabbing the controller hides it
+# from everything else, so it should only run while you're actually playing
+# something that needs it. See README.md.
 
 echo
-echo "Installed. Unplug the controller (or power-cycle it) and reconnect it"
-echo "to start the bridge."
+echo "Installed, but not running. Start it only while playing a game that"
+echo "needs it, then stop it afterwards:"
+echo "    systemctl --user start 8bitdo-xinput-bridge"
+echo "    systemctl --user stop 8bitdo-xinput-bridge"
 echo "Check it with:  systemctl --user status 8bitdo-xinput-bridge"
 echo "Logs:           journalctl --user -u 8bitdo-xinput-bridge -f"
+echo
+echo "(If you'd rather it always run: systemctl --user enable 8bitdo-xinput-bridge)"

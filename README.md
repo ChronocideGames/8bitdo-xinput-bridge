@@ -31,11 +31,16 @@ a virtual uinput device named `Microsoft X-Box 360 pad`. No remapping happens �
 event layout was already correct; only the reported name and USB vendor/product ID
 change.
 
-**Heads up:** while the bridge is running, *every* application — including Steam and
-its own controller handling — sees the virtual Xbox pad instead of the real 8BitDo
-device. That's probably a net improvement (Steam tends to handle real Xbox pads very
-well), but since Steam games were already working via Proton version switches, it's
-worth re-testing those once the bridge is running, in case it changes that behaviour.
+**Run it on demand, not all the time.** Grabbing the controller doesn't make the real
+`2dc8:310a` device disappear — it's still visible to every app, just silent, since
+`grab()` only blocks event *delivery* to other readers, not enumeration. Anything that
+lists connected controllers (Steam, other games, test tools) will still see "8BitDo
+Ultimate 2C Wireless Controller" as present and may default to it, in which case it
+gets no input at all, with no guarantee the app falls back to the Xbox pad entry. Since
+this is a workaround for specific broken Unity games and not a general improvement,
+start the bridge only while playing one of them, and stop it afterwards so everything
+else keeps using the controller's real identity, which already works fine. See
+[Install](#install).
 
 ## Requirements
 
@@ -54,12 +59,21 @@ cd 8bitdo-xinput-bridge
 ```
 
 Run it as your normal user; it asks for your password for the system-wide parts (udev
-rule, uinput module). Then unplug the controller and reconnect it.
+rule, uinput module). It installs the service but does **not** start or enable it —
+see "Run it on demand" above for why. Start it only when you need it, and stop it when
+you're done:
 
 ```bash
+systemctl --user start 8bitdo-xinput-bridge
+systemctl --user stop 8bitdo-xinput-bridge
+
 systemctl --user status 8bitdo-xinput-bridge
 journalctl --user -u 8bitdo-xinput-bridge -f
 ```
+
+If you only ever use the controller with one always-Unity setup and don't mind it
+running permanently, `systemctl --user enable 8bitdo-xinput-bridge` makes it start at
+login too — otherwise leave it disabled and start it by hand per session.
 
 The service runs the daemon straight from the cloned folder, so don't move it after
 installing (or run `./install.sh` again if you do — that's also how you pick up
@@ -76,24 +90,40 @@ Removes the service and udev rule. The controller goes back to presenting its ow
 
 ## Verifying it
 
-With the service running and the controller connected:
+With the bridge started (`systemctl --user start 8bitdo-xinput-bridge`) and the
+controller connected:
 
 ```bash
-ls -l /dev/input/by-id/ | grep -i xbox       # the new virtual device
+python3 -c "import evdev; [print(d.path, d.name, d.info) for d in map(evdev.InputDevice, evdev.list_devices())]"
 sudo evtest                                   # pick "Microsoft X-Box 360 pad" from the list
 jstest /dev/input/js1                         # or whichever js number it got
 ```
 
 Press buttons and move the sticks: `evtest`/`jstest` should show standard Xbox-style
-codes (`BTN_SOUTH`/`BTN_EAST`/.../`ABS_X`/`ABS_RX`/...) reacting correctly, and the
-*real* 8BitDo device should no longer show up as a separate joystick (it's grabbed).
+codes (`BTN_SOUTH`/`BTN_EAST`/.../`ABS_X`/`ABS_RX`/...) reacting correctly.
+
+Two things that are *expected*, not bugs:
+
+- **X and Y read as `BTN_NORTH`/`BTN_WEST`.** Those are the same codes as `BTN_X`/
+  `BTN_Y` (the kernel defines them as aliases of each other, not separate values) —
+  whatever's reading them just chose to display the position name. The 8BitDo prints
+  Nintendo-style labels (top = X, left = Y) but sends Xbox-style position codes
+  (top = north, left = west) in XInput mode, same as the real controller did before
+  the bridge touched anything. If you want it to match the printed labels instead of
+  the position, swap `BTN_NORTH`/`BTN_WEST` for each other in the forward loop — see
+  [Modifying it](#modifying-it).
+- **The real "8BitDo Ultimate 2C Wireless Controller" device is still listed**, but
+  sends nothing while the bridge runs — it's grabbed, not hidden. Only the new
+  "Microsoft X-Box 360 pad" entry receives input. If a tool or game defaults to
+  selecting the 8BitDo-named device, check whether it lets you pick the Xbox pad entry
+  instead.
 
 ## Project layout
 
 ```
 daemon/bridge.py                           the entire daemon — one file, no dependencies
                                             beyond python-evdev
-udev/70-8bitdo-xinput-bridge.rules         user access + auto-start on plug-in
+udev/70-8bitdo-xinput-bridge.rules         grants user access only; doesn't auto-start
 systemd/8bitdo-xinput-bridge.service       the user service; install.sh fills in @REPO@
 install.sh / uninstall.sh                  set up / tear down the above
 ```
@@ -158,6 +188,21 @@ Xbox IDs: `045e:028e` (360 wired), `045e:028f` (360 wireless receiver),
 `045e:02ea`/`045e:02d1` (One pad, wired). Pick whichever one the software you're
 targeting is known to special-case.
 
+**To make X/Y match the printed labels instead of position** (see
+[Verifying it](#verifying-it)): in the main loop in `main()`, before
+`target.write_event(event)`, swap the two codes for `EV_KEY` events:
+
+```python
+SWAP = {ecodes.BTN_NORTH: ecodes.BTN_WEST, ecodes.BTN_WEST: ecodes.BTN_NORTH}
+...
+if event.type == ecodes.EV_KEY and event.code in SWAP:
+    event.code = SWAP[event.code]
+```
+
+Only do this if you actually want label-matching over position-matching — it'll make
+this one controller inconsistent with every other XInput-mode 8BitDo pad and real Xbox
+pad, where "press Y" in a game always means the top button.
+
 **To add more forwarded types** (e.g. `EV_FF` for rumble): extend `FORWARDED_TYPES`,
 make sure `build_target()`'s capability filter still includes it, and add the actual
 forwarding logic — see [Known gaps](#known-gaps) for why that's not just adding
@@ -193,6 +238,11 @@ This is a first pass, not a finished, tested tool:
 - **Not yet confirmed against the actual Unity bug.** This fixes the identity mismatch
   the bug report describes, but hasn't been run against a real previously-broken Unity
   game yet to confirm the fix lands.
+- **Grabbing doesn't hide the real device from enumeration, only from input.** Any app
+  that lists controllers can still see and default to the real 8BitDo entry while it's
+  silent. There's no clean fix for this without unbinding the kernel driver, which
+  would also cut off the bridge's own ability to read from it — hence "run it on
+  demand" rather than always-on (see [What it does](#what-it-does)).
 - **No automated tests.** Worth adding something in the style of fang-remapper's
   `tests/` (simulated evdev devices) if this grows past a single file.
 

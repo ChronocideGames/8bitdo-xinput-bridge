@@ -1,16 +1,20 @@
 # 8BitDo Xinput Bridge udev rules.
 #
+# Only grants permissions — it does NOT auto-start the bridge. The bridge
+# grabs the controller exclusively, which hides it from everything except
+# the virtual Xbox pad it creates; apps and games that already handle the
+# real 8BitDo identity correctly (Steam, most native tools) would lose that
+# the moment the controller is plugged in if this ran automatically. Start
+# it by hand only when you need it (see README.md).
+#
 # - Give the logged-in desktop user access to the controller's input devices
-#   and /dev/uinput (the "uaccess" tag), so the daemon runs as you, not root.
-# - Start the 8bitdo-xinput-bridge user service whenever the controller
-#   (wired, or its 2.4GHz dongle) is plugged in.
+#   (the "uaccess" tag), so the daemon runs as you, not root.
 #
 # The file name must sort before 73-seat-late.rules, which applies uaccess.
 
 # 8BitDo Ultimate 2C Wireless Controller, USB 2dc8:310a: all its interfaces
 # (the gamepad, plus the motion-control keyboard/mouse pair).
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="2dc8", ATTRS{idProduct}=="310a", \
-  TAG+="uaccess", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="8bitdo-xinput-bridge.service"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="2dc8", ATTRS{idProduct}=="310a", TAG+="uaccess"
 
 # uinput, used to create the virtual Xbox 360 pad.
 SUBSYSTEM=="misc", KERNEL=="uinput", TAG+="uaccess", OPTIONS+="static_node=uinput"
